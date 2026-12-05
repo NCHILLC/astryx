@@ -32,9 +32,8 @@
 #     waits for this workflow run's conclusion, never the publish job's: while
 #     packages are still propagating, the publish job passes and a follow-up
 #     job decides the run.
-#   - canary: at most hourly from main's tip (schedule), or on demand from main
-#     (workflow_dispatch with channel=canary, for example the release-time
-#     provenance proof). A tip that already has its canary publishes nothing.
+#   - canary: on demand from main (workflow_dispatch with channel=canary,
+#     for example the release-time provenance proof). A tip that already has its canary publishes nothing.
 #     Main normally declares the next planned version, so this publishes
 #     <declared>-canary.g<short-sha> to the `canary` dist-tag. The trusted
 #     release merge-back briefly leaves main equal to the stable tag; that tip
@@ -51,7 +50,7 @@
 #
 # Concurrency is per-JOB (deliberately NOT a single workflow-level group): a
 # canary run must NEVER cancel or starve a pending stable dispatch, and a
-# stable dispatch never waits for the hourly canary. Stable and canary therefore use independent concurrency
+# stable dispatch never waits for a canary. Stable and canary therefore use independent concurrency
 # groups (see each job below).
 #
 # Provenance requires a PUBLIC repo (meta/astryx is public).
@@ -90,10 +89,6 @@ on:
         description: 'Exact SHA-256 digest recorded by the active marker'
         type: string
         required: false
-  # Hourly canary from main's tip. A pending hourly run is replaced by the
-  # next one rather than queued behind it (the canary concurrency group).
-  schedule:
-    - cron: '17 * * * *'
 
 permissions: {}
 
@@ -366,14 +361,12 @@ jobs:
           fi
           exit "$STATUS"
 
-  # Canary publish — hourly from main's tip, or on demand. The @canary
+  # Canary publish — on demand from main. The @canary
   # dist-tag points to main's tip as of the last canary:
   #   npm install @astryxdesign/core@canary
   canary:
     name: Publish canary to npm
-    if: >-
-      github.event_name == 'schedule' ||
-      (github.event_name == 'workflow_dispatch' && inputs.channel == 'canary')
+    if: github.event_name == 'workflow_dispatch' && inputs.channel == 'canary'
     runs-on: ubuntu-latest
     # Dedicated group, independent of the stable group, so this can never
     # cancel or starve a stable dispatch. Never cancel in progress: a canary
@@ -414,7 +407,7 @@ jobs:
           git fetch origin 'refs/tags/v*:refs/tags/v*'
           node scripts/release/active-release.mjs canary-eligibility
 
-      # The hourly run publishes nothing when every package the loop would
+      # This run publishes nothing when every package the loop would
       # publish already has this tip's canary. A package still missing, or a
       # read the registry cannot answer, publishes; the per-package publisher
       # skips versions already there.
